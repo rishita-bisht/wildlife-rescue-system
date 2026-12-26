@@ -86,3 +86,25 @@ WHERE ReportID = 4;
 
 -- 12. DISPLAY RELEASE RECORDS
 SELECT * FROM ReleaseRecord;
+
+-- ==========================================
+-- DROP COMMANDS (DDL)
+-- ==========================================
+
+-- Create a temporary table for DROP demonstration
+CREATE TABLE DropPractice (
+    ID INT PRIMARY KEY,
+    Name VARCHAR(50)
+);
+
+-- Insert sample record
+INSERT INTO DropPractice VALUES (1, 'Test Record');
+
+-- Display the table before dropping
+SELECT * FROM DropPractice;
+
+-- Drop the temporary table
+DROP TABLE DropPractice;
+
+-- Verify that the table has been dropped
+SHOW TABLES;
