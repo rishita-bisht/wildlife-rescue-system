@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Home{% endblock %} | Wildlife Rescue</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Wildlife Rescue</a>
+    <nav>
+      {% for url, name in [('/centers','Centres'), ('/animals','Animals'), ('/reports','Reports'), ('/treatments','Treatments'), ('/releases','Releases')] %}
+      <a href="{{ url }}" {% if request.path == url %}aria-current="page"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </nav>
+  </header>
+  <main>
+    {% for message in get_flashed_messages() %}<p class="flash" role="alert">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

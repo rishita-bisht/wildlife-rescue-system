@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Animals{% endblock %}
+{% block content %}
+<h1>Animals</h1>
+<form class="add" method="post" action="/animals">
+  <label>Centre
+    <select name="centerid" required><option value="">Choose</option>
+      {% for c in centers %}<option value="{{ c.centerid }}">{{ c.centername }}</option>{% endfor %}
+    </select></label>
+  <label>Rescue date <input type="date" name="rescuedate" required></label>
+  <label>Sex <select name="sex" required><option value="M">Male</option><option value="F">Female</option><option value="U">Unknown</option></select></label>
+  <label>Estimated age (years) <input type="number" name="estimatedage" min="0" max="999.9" step="0.1"></label>
+  <label>Condition <input name="condition" maxlength="100" required></label>
+  <button type="submit">Add animal</button>
+</form>
+<div class="scroll"><table>
+  <tr><th>ID</th><th>Centre</th><th>Rescued</th><th>Sex</th><th>Age</th><th>Condition</th></tr>
+  {% for a in animals %}
+  <tr><td>{{ a.animalid }}</td><td>{{ a.centername }}</td><td>{{ a.rescuedate.strftime('%d-%m-%Y') }}</td><td>{{ a.sex }}</td>
+    <td>{{ a.estimatedage if a.estimatedage is not none else '-' }}</td>
+    <td><form class="inline" method="post" action="/animals/{{ a.animalid }}/condition">
+      <input name="condition" value="{{ a.condition }}" maxlength="100" required aria-label="Condition of animal {{ a.animalid }}">
+      <button type="submit">Update</button></form></td></tr>
+  {% else %}<tr><td colspan="6">No animals yet. Add one above.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}
