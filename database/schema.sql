@@ -129,3 +129,42 @@ BEGIN
 END//
 
 DELIMITER ;
+-- TRIGGER 3: PREVENT INVALID RELEASE DATE
+DELIMITER //
+
+CREATE TRIGGER trg_release_date_check
+BEFORE INSERT ON ReleaseRecord
+FOR EACH ROW
+BEGIN
+    DECLARE v_rescue_date DATE;
+
+    SELECT RescueDate
+    INTO v_rescue_date
+    FROM Animal
+    WHERE AnimalID = NEW.AnimalID;
+
+    IF NEW.ReleaseDate < v_rescue_date THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Release date cannot be earlier than rescue date';
+    END IF;
+END//
+
+-- TRIGGER 4: CHECK RELEASE DATE WHEN RECORD IS UPDATED
+CREATE TRIGGER trg_release_date_update
+BEFORE UPDATE ON ReleaseRecord
+FOR EACH ROW
+BEGIN
+    DECLARE v_rescue_date DATE;
+
+    SELECT RescueDate
+    INTO v_rescue_date
+    FROM Animal
+    WHERE AnimalID = NEW.AnimalID;
+
+    IF NEW.ReleaseDate < v_rescue_date THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Release date cannot be earlier than rescue date';
+    END IF;
+END//
+
+DELIMITER ;
