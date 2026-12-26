@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Rescue overview</h1>
+<ul class="counts">
+  <li><a href="/centers"><strong>{{ counts.centers }}</strong> centres</a></li>
+  <li><a href="/animals"><strong>{{ counts.animals }}</strong> animals</a></li>
+  <li><a href="/reports"><strong>{{ counts.reports }}</strong> reports</a></li>
+  <li><a href="/treatments"><strong>{{ counts.treatments }}</strong> treatments</a></li>
+  <li><a href="/releases"><strong>{{ counts.releases }}</strong> releases</a></li>
+</ul>
+{% endblock %}
