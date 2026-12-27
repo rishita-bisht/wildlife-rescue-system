@@ -12,6 +12,20 @@ Form -> route in app.py -> db.run() sends SQL -> MySQL checks constraints and
 triggers -> message shown -> table reloaded.
 
 ## Viva notes
+### The five tables
+- **RescueCenter:** each centre's name, address and capacity.
+- **Animal:** each rescued animal's centre, rescue date, sex, estimated age and condition.
+- **RescueReport:** the date, location, description and priority of a report about an animal.
+- **Treatment:** the date, diagnosis, medication and outcome of an animal's treatment.
+- **ReleaseRecord:** when and where an animal was released, its condition and the releasing centre.
+
+### How they are related
+- One centre has many animals (one-to-many).
+- One animal has many reports and many treatments (one-to-many).
+- One animal has at most one release record (one-to-one).
+- One centre has many release records (one-to-many).
+
+
 - CRUD: list = SELECT, Add = INSERT, Edit = UPDATE, Delete = DELETE.
 - PAGES in app.py describes the five tables, so four routes serve all of them.
 - SQL injection: values go in as %s parameters; table and column names come only from PAGES.
