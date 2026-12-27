@@ -31,3 +31,4 @@ th { background:#dde8e2; }
 .counts a { display:block; background:#fff; padding:20px; border-left:5px solid var(--leaf); color:var(--ink); text-decoration:none; }
 .counts strong { display:block; font:700 2.5rem Georgia, serif; color:var(--forest); }
 input, select, .add button { height:2.75rem; }
+.search { width:100%; max-width:320px; margin-bottom:12px; }
