@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ page|title }}</h1>
+<form class="add" method="post" action="{{ '/%s/%s/edit'|format(page, row[key]) if row else '/%s/add'|format(page) }}">
+  {% for column, label, kind, required in fields %}
+  <label>{{ label }}
+    {% set value = row[column] if row and row[column] is not none else '' %}
+    {% if kind == 'select' %}
+      <select name="{{ column }}">
+        {% for option, text in choices[column] %}
+        <option value="{{ option }}" {% if option == value %}selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    {% else %}
+      <input type="{{ kind }}" name="{{ column }}" value="{{ value }}" {% if kind == 'number' %}step="any" min="0"{% endif %} {% if required %}required{% endif %}>
+    {% endif %}
+  </label>
+  {% endfor %}
+  <button>{{ 'Save changes' if row else 'Add' }}</button>
+  {% if row %}<a href="/{{ page }}">Cancel</a>{% endif %}
+</form>
+<div class="scroll"><table>
+  <tr><th>ID</th>{% for f in fields %}<th>{{ f[1] }}</th>{% endfor %}<th>Actions</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td>{{ r[key] }}</td>
+    {% for f in fields %}<td>{{ r[f[0]] if r[f[0]] is not none else '-' }}</td>{% endfor %}
+    <td>
+      <a href="/{{ page }}?edit={{ r[key] }}">Edit</a>
+      <form class="inline" method="post" action="/{{ page }}/{{ r[key] }}/delete"><button class="danger">Delete</button></form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ fields|length + 2 }}">No records yet.</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}
