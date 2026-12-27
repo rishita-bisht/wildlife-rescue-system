@@ -1,187 +1,140 @@
-import os
-from datetime import date
-
 import mysql.connector
-from flask import Flask, flash, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, redirect, render_template, request
 
 import db
 
 app = Flask(__name__)
-app.secret_key = os.urandom(16)
+app.secret_key = 'mini-project'   # needed for flash messages
 
-ERRORS = {
-    1644: 'Rescue centre is full',
-    1062: 'This animal is already released',
-    3819: 'Invalid value',
-    1452: 'Record not found',
+# One entry per page: table name, primary key and form fields.
+# A field is (column, label, input type, required).
+PAGES = {
+    'centers': ('RescueCenter', 'CenterID', [
+        ('CenterName', 'Name', 'text', True), ('Address', 'Address', 'text', True),
+        ('Capacity', 'Capacity', 'number', True)]),
+    'animals': ('Animal', 'AnimalID', [
+        ('CenterID', 'Centre', 'select', True), ('RescueDate', 'Rescue date', 'date', True),
+        ('Sex', 'Sex', 'select', True), ('EstimatedAge', 'Age', 'number', False),
+        ('Condition', 'Condition', 'text', True)]),
+    'reports': ('RescueReport', 'ReportID', [
+        ('AnimalID', 'Animal', 'select', True), ('ReportDate', 'Date', 'date', True),
+        ('Location', 'Location', 'text', True), ('Description', 'Description', 'text', False),
+        ('Priority', 'Priority', 'select', True)]),
+    'treatments': ('Treatment', 'TreatmentID', [
+        ('AnimalID', 'Animal', 'select', True), ('TreatmentDate', 'Date', 'date', True),
+        ('Diagnosis', 'Diagnosis', 'text', True), ('Medication', 'Medication', 'text', False),
+        ('Outcome', 'Outcome', 'text', False)]),
+    'releases': ('ReleaseRecord', 'ReleaseID', [
+        ('AnimalID', 'Animal', 'select', True), ('ReleaseDate', 'Date', 'date', True),
+        ('ReleaseLocation', 'Location', 'text', True),
+        ('ReleaseCondition', 'Condition', 'text', True)]),
 }
 
 
-def text(name, required=True):
-    value = request.form.get(name, '').strip()
-    if not value and required:
-        raise ValueError(f'{name} is required')
-    return value or None
+def get_page(page):
+    if page not in PAGES:
+        abort(404)
+    return PAGES[page]
 
 
-def convert(name, kind, required=True):
-    value = text(name, required)
-    if value is None:
-        return None
-    try:
-        return kind(value)
-    except ValueError:
-        raise ValueError(f'{name} is not valid')
+def read_form(fields):
+    """Collect the form values and check them."""
+    data = {}
+    for column, label, kind, required in fields:
+        value = request.form.get(column, '').strip()
+        if required and not value:
+            raise ValueError(label + ' is required')
+        data[column] = value or None
+    # A report, treatment or release cannot be older than the rescue.
+    for column in ('ReportDate', 'TreatmentDate', 'ReleaseDate'):
+        if column in data:
+            animal = request.form.get('AnimalID')
+            rows = db.run('SELECT RescueDate FROM Animal WHERE AnimalID = %s', (animal,))
+            if not rows:
+                raise ValueError('Animal not found')
+            if data[column] < str(rows[0]['RescueDate']):
+                raise ValueError('Date cannot be before the rescue date')
+    return data
 
 
-def check_date(animalid, value):
-    rows = db.query('SELECT CenterID, RescueDate FROM Animal WHERE AnimalID = %(animalid)s',
-                    {'animalid': animalid})
-    if not rows:
-        raise ValueError('Record not found')
-    if value < rows[0]['rescuedate']:
-        raise ValueError('Date cannot be before the rescue date')
-    return rows[0]
+def error_message(e):
+    if e.errno == 1644:          # raised by one of our triggers
+        return e.msg
+    if e.errno == 1062:
+        return 'This animal is already released'
+    return 'Invalid value'
 
 
-def save(sql, build):
-    """Read the form with build(), run the SQL and flash the result."""
-    try:
-        db.execute(sql, build())
-        flash('Saved')
-    except ValueError as e:
-        flash(str(e))
-    except mysql.connector.Error as e:
-        app.logger.error(e)
-        flash(ERRORS.get(e.errno, 'Database error'))
+def dropdowns(page, row):
+    """Choices for every select box, as (value, text) pairs."""
+    centres = db.run('SELECT CenterID, CenterName FROM RescueCenter')
+    animals = 'SELECT AnimalID FROM Animal'
+    if page == 'releases' and not row:
+        animals += ' WHERE AnimalID NOT IN (SELECT AnimalID FROM ReleaseRecord)'
+    return {
+        'CenterID': [(c['CenterID'], c['CenterName']) for c in centres],
+        'AnimalID': [(a['AnimalID'], a['AnimalID']) for a in db.run(animals)],
+        'Sex': [('M', 'Male'), ('F', 'Female'), ('U', 'Unknown')],
+        'Priority': [(p, p) for p in ('Low', 'Medium', 'High')],
+    }
 
 
 @app.route('/')
 def index():
-    tables = {'centers': 'RescueCenter', 'animals': 'Animal', 'reports': 'RescueReport',
-              'treatments': 'Treatment', 'releases': 'ReleaseRecord'}
-    counts = {name: db.query(f'SELECT COUNT(*) AS n FROM {table}')[0]['n']
-              for name, table in tables.items()}
+    counts = {page: db.run(f'SELECT COUNT(*) AS n FROM {PAGES[page][0]}')[0]['n']
+              for page in PAGES}
     return render_template('index.html', counts=counts)
 
 
-@app.route('/centers', methods=['GET', 'POST'])
-def centers():
-    if request.method == 'POST':
-        save('''INSERT INTO RescueCenter (CenterName, Address, Capacity)
-                VALUES (%(centername)s, %(address)s, %(capacity)s)''',
-             lambda: {'centername': text('centername'), 'address': text('address'),
-                      'capacity': convert('capacity', int)})
-        return redirect(url_for('centers'))
-    return render_template('centers.html',
-                           centers=db.query('SELECT * FROM RescueCenter ORDER BY CenterID'))
+@app.route('/<page>')                                   # SELECT
+def show(page):
+    table, key, fields = get_page(page)
+    rows = db.run(f'SELECT * FROM {table} ORDER BY {key}')
+    edit_id = request.args.get('edit')
+    row = next((r for r in rows if str(r[key]) == edit_id), None)
+    return render_template('page.html', page=page, key=key, fields=fields,
+                           rows=rows, row=row, choices=dropdowns(page, row))
 
 
-@app.route('/animals', methods=['GET', 'POST'])
-def animals():
-    if request.method == 'POST':
-        save('''INSERT INTO Animal (CenterID, RescueDate, Sex, EstimatedAge, `Condition`)
-                VALUES (%(centerid)s, %(rescuedate)s, %(sex)s, %(estimatedage)s, %(condition)s)''',
-             lambda: {'centerid': convert('centerid', int),
-                      'rescuedate': convert('rescuedate', date.fromisoformat),
-                      'sex': text('sex'),
-                      'estimatedage': convert('estimatedage', float, required=False),
-                      'condition': text('condition')})
-        return redirect(url_for('animals'))
-    return render_template(
-        'animals.html',
-        animals=db.query('''SELECT a.*, c.CenterName FROM Animal a
-                            JOIN RescueCenter c ON c.CenterID = a.CenterID
-                            ORDER BY a.AnimalID'''),
-        centers=db.query('SELECT * FROM RescueCenter ORDER BY CenterName'))
-
-
-@app.post('/animals/<int:animalid>/condition')
-def update_condition(animalid):
-    def build():
-        if not db.query('SELECT AnimalID FROM Animal WHERE AnimalID = %(animalid)s',
-                        {'animalid': animalid}):
-            raise ValueError('Record not found')
-        return {'animalid': animalid, 'condition': text('condition')}
-
-    save('UPDATE Animal SET `Condition` = %(condition)s WHERE AnimalID = %(animalid)s', build)
-    return redirect(url_for('animals'))
-
-
-@app.route('/reports', methods=['GET', 'POST'])
-def reports():
-    if request.method == 'POST':
-        def build():
-            data = {'animalid': convert('animalid', int),
-                    'reportdate': convert('reportdate', date.fromisoformat),
-                    'location': text('location'),
-                    'description': text('description', required=False),
-                    'priority': text('priority')}
-            check_date(data['animalid'], data['reportdate'])
-            return data
-
-        save('''INSERT INTO RescueReport (AnimalID, ReportDate, Location, Description, Priority)
-                VALUES (%(animalid)s, %(reportdate)s, %(location)s, %(description)s, %(priority)s)''',
-             build)
-        return redirect(url_for('reports'))
-    return render_template(
-        'reports.html',
-        reports=db.query('SELECT * FROM RescueReport ORDER BY ReportID'),
-        animals=db.query('SELECT * FROM Animal ORDER BY AnimalID'))
-
-
-@app.post('/reports/<int:reportid>/delete')
-def delete_report(reportid):
+@app.post('/<page>/add')                                # INSERT
+def add(page):
+    table, key, fields = get_page(page)
     try:
-        db.execute('DELETE FROM RescueReport WHERE ReportID = %(reportid)s',
-                   {'reportid': reportid})
+        data = read_form(fields)
+        columns = ', '.join(f'`{c}`' for c in data)
+        marks = ', '.join(['%s'] * len(data))
+        db.run(f'INSERT INTO {table} ({columns}) VALUES ({marks})', tuple(data.values()))
+        flash('Added')
+    except ValueError as e:
+        flash(str(e))
+    except mysql.connector.Error as e:
+        flash(error_message(e))
+    return redirect(f'/{page}')
+
+
+@app.post('/<page>/<int:row_id>/edit')                  # UPDATE
+def edit(page, row_id):
+    table, key, fields = get_page(page)
+    try:
+        data = read_form(fields)
+        if page == 'releases':
+            del data['AnimalID']          # a release stays with its animal
+        changes = ', '.join(f'`{c}` = %s' for c in data)
+        db.run(f'UPDATE {table} SET {changes} WHERE {key} = %s', (*data.values(), row_id))
+        flash('Updated')
+    except ValueError as e:
+        flash(str(e))
+    except mysql.connector.Error as e:
+        flash(error_message(e))
+    return redirect(f'/{page}')
+
+
+@app.post('/<page>/<int:row_id>/delete')                # DELETE
+def delete(page, row_id):
+    table, key, fields = get_page(page)
+    try:
+        db.run(f'DELETE FROM {table} WHERE {key} = %s', (row_id,))
         flash('Deleted')
     except mysql.connector.Error as e:
-        app.logger.error(e)
-        flash('Database error')
-    return redirect(url_for('reports'))
-
-
-@app.route('/treatments', methods=['GET', 'POST'])
-def treatments():
-    if request.method == 'POST':
-        def build():
-            data = {'animalid': convert('animalid', int),
-                    'treatmentdate': convert('treatmentdate', date.fromisoformat),
-                    'diagnosis': text('diagnosis'),
-                    'medication': text('medication', required=False),
-                    'outcome': text('outcome', required=False)}
-            check_date(data['animalid'], data['treatmentdate'])
-            return data
-
-        save('''INSERT INTO Treatment (AnimalID, TreatmentDate, Diagnosis, Medication, Outcome)
-                VALUES (%(animalid)s, %(treatmentdate)s, %(diagnosis)s, %(medication)s, %(outcome)s)''',
-             build)
-        return redirect(url_for('treatments'))
-    return render_template(
-        'treatments.html',
-        treatments=db.query('SELECT * FROM Treatment ORDER BY TreatmentID'),
-        animals=db.query('SELECT * FROM Animal ORDER BY AnimalID'))
-
-
-@app.route('/releases', methods=['GET', 'POST'])
-def releases():
-    if request.method == 'POST':
-        def build():
-            data = {'animalid': convert('animalid', int),
-                    'releasedate': convert('releasedate', date.fromisoformat),
-                    'releaselocation': text('releaselocation'),
-                    'releasecondition': text('releasecondition')}
-            data['centerid'] = check_date(data['animalid'], data['releasedate'])['centerid']
-            return data
-
-        save('''INSERT INTO ReleaseRecord
-                (AnimalID, CenterID, ReleaseDate, ReleaseLocation, ReleaseCondition)
-                VALUES (%(animalid)s, %(centerid)s, %(releasedate)s,
-                        %(releaselocation)s, %(releasecondition)s)''', build)
-        return redirect(url_for('releases'))
-    return render_template(
-        'releases.html',
-        releases=db.query('SELECT * FROM ReleaseRecord ORDER BY ReleaseID'),
-        animals=db.query('''SELECT * FROM Animal WHERE AnimalID NOT IN
-                            (SELECT AnimalID FROM ReleaseRecord) ORDER BY AnimalID'''))
+        flash(error_message(e))
+    return redirect(f'/{page}')
